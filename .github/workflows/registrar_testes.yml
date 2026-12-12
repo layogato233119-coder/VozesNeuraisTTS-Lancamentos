@@ -1,0 +1,94 @@
+name: Registrar testes do Variante de Voz TTS
+
+# Roda sozinho de hora em hora. Anota o dia em que cada aparelho começou o teste de 3 dias.
+# A primeira data de cada código nunca muda, nem se a pessoa apagar os dados ou reinstalar.
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: registrar-testes
+  cancel-in-progress: false
+
+jobs:
+  registrar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ler os avisos de teste e anotar os códigos novos
+        run: |
+          curl -s --max-time 60 "https://ntfy.sh/laionil-variante-registro-q7k2x9/json?poll=1&since=all" > avisos.json || true
+          python3 - <<'FIM'
+          import json, re, os, time
+          arquivo = "testes_variante.txt"
+          registros = {}
+          linhas = []
+          if os.path.exists(arquivo):
+              for l in open(arquivo, encoding="utf-8"):
+                  linhas.append(l.rstrip("\n"))
+                  p = l.split()
+                  if len(p) >= 2 and p[0].startswith("PTTS-"):
+                      try:
+                          t = int(p[1])
+                          registros[p[0]] = min(t, registros.get(p[0], t))
+                      except ValueError:
+                          pass
+          if not linhas:
+              linhas = ["# Teste de 3 dias do Variante de Voz TTS: código do aparelho e o início do teste (em milissegundos).",
+                        "# Não apague as linhas: é isso que impede a pessoa de ganhar outro teste."]
+          padrao = re.compile(r"^(PTTS-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4})(?:\s+(\d{10,14}))?$")
+          minimo = 1764547200000  # 01/12/2025
+          novos = 0
+          for linha in open("avisos.json", encoding="utf-8", errors="ignore"):
+              try:
+                  m = json.loads(linha)
+              except Exception:
+                  continue
+              if m.get("event") != "message":
+                  continue
+              r = padrao.match((m.get("message") or "").strip())
+              if not r:
+                  continue
+              codigo = r.group(1)
+              servidor = int(m.get("time", 0)) * 1000
+              if servidor <= 0:
+                  continue
+              t = servidor
+              if r.group(2):
+                  local = int(r.group(2))
+                  if minimo <= local < servidor:
+                      t = local
+              if codigo in registros:
+                  if t < registros[codigo]:
+                      registros[codigo] = t
+                      linhas = [l for l in linhas if not l.startswith(codigo + " ")]
+                      linhas.append(f"{codigo} {t} {time.strftime('%d/%m/%Y %H:%M', time.gmtime(t/1000 - 3*3600))}")
+                      novos += 1
+                  continue
+              registros[codigo] = t
+              linhas.append(f"{codigo} {t} {time.strftime('%d/%m/%Y %H:%M', time.gmtime(t/1000 - 3*3600))}")
+              novos += 1
+          open(arquivo, "w", encoding="utf-8").write("\n".join(linhas) + "\n")
+          print(f"Códigos novos anotados: {novos}. Total na lista: {len(registros)}.")
+          FIM
+
+      - name: Salvar a lista
+        run: |
+          date -u +%Y-%m-%d > verificado.txt
+          git config user.name "Registro de testes"
+          git config user.email "actions@users.noreply.github.com"
+          git add testes_variante.txt verificado.txt
+          if git diff --cached --quiet; then
+            echo "Nada novo."
+          else
+            git commit -m "Registro de testes do Variante"
+            git pull --rebase || true
+            git push
+          fi
