@@ -1,0 +1,2 @@
+# Teste de 3 dias do Variante de Voz TTS: código do aparelho e o início do teste (em milissegundos).
+# Não apague as linhas: é isso que impede a pessoa de ganhar outro teste.
