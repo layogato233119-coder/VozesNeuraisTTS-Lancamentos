@@ -1,2 +1,3 @@
 # Teste de 3 dias do Variante de Voz TTS: código do aparelho e o início do teste (em milissegundos).
 # Não apague as linhas: é isso que impede a pessoa de ganhar outro teste.
+PTTS-QHFC-FCQF-E8NZ 1797086221513 12/12/2026 11:37
