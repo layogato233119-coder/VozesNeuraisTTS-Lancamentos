@@ -1,0 +1,71 @@
+name: Vigia do teste do Paulão TTS
+
+# Guarda a data em que cada aparelho começou o teste de três dias do Paulão TTS, diferente dos normais.
+# O aplicativo avisa pelo ntfy; este vigia junta os avisos no arquivo testes_paulao.txt deste repositório.
+# A data mais antiga de cada código sempre vale. Data no futuro não é aceita.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vigia-paulao
+  cancel-in-progress: false
+
+jobs:
+  vigia:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Juntar os registros novos
+        run: |
+          curl -fsS --max-time 60 "https://ntfy.sh/laionil-paulao-registro-m3v8r5/json?poll=1&since=all" > novas.txt || { echo "ntfy fora do ar agora, tento na próxima rodada"; exit 0; }
+          python3 - <<'PY'
+          import json, os, re
+          reg = {}
+          if os.path.exists("testes_paulao.txt"):
+              for l in open("testes_paulao.txt", encoding="utf-8"):
+                  p = l.split()
+                  if len(p) >= 2 and re.fullmatch(r"PTTS-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}", p[0]) and p[1].isdigit():
+                      t = int(p[1])
+                      reg[p[0]] = min(t, reg.get(p[0], t))
+          novos = 0
+          for l in open("novas.txt", encoding="utf-8"):
+              try:
+                  m = json.loads(l)
+              except Exception:
+                  continue
+              if m.get("event") != "message":
+                  continue
+              p = str(m.get("message", "")).split()
+              if len(p) != 2 or not re.fullmatch(r"PTTS-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}", p[0]) or not p[1].isdigit():
+                  continue
+              servidor = int(m.get("time", 0)) * 1000
+              t = int(p[1])
+              if servidor > 0:
+                  t = min(t, servidor)
+              if t <= 0:
+                  continue
+              if p[0] not in reg or t < reg[p[0]]:
+                  reg[p[0]] = t
+                  novos += 1
+          with open("testes_paulao.txt", "w", encoding="utf-8") as f:
+              for k in sorted(reg):
+                  f.write("%s %d\n" % (k, reg[k]))
+          print("Aparelhos registrados:", len(reg), "| mudaram agora:", novos)
+          PY
+          rm -f novas.txt
+          if git diff --quiet -- testes_paulao.txt 2>/dev/null && git ls-files --error-unmatch testes_paulao.txt >/dev/null 2>&1; then
+            echo "Nada novo."
+            exit 0
+          fi
+          git config user.name "vigia-paulao"
+          git config user.email "vigia-paulao@users.noreply.github.com"
+          git add testes_paulao.txt
+          git commit -m "Vigia: registros do teste do Paulão TTS"
+          git push
